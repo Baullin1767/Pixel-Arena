@@ -37,6 +37,7 @@ namespace PixelArena
         [SyncVar(hook = nameof(OnPoseChanged))] Pose pose;
         Rigidbody body;
         CapsuleCollider capsule;
+        static PhysicsMaterial frictionlessMovementMaterial;
         RoomMember member;
         Camera localCamera;
         readonly RaycastHit[] hits = new RaycastHit[32];
@@ -73,10 +74,30 @@ namespace PixelArena
             body = GetComponent<Rigidbody>();
             capsule = GetComponent<CapsuleCollider>();
             member = GetComponent<RoomMember>();
+            capsule.sharedMaterial = FrictionlessMovementMaterial;
             body.useGravity = false;
             body.constraints = RigidbodyConstraints.FreezeRotation;
             body.interpolation = RigidbodyInterpolation.None;
             body.isKinematic = true;
+        }
+        static PhysicsMaterial FrictionlessMovementMaterial
+        {
+            get
+            {
+                if (frictionlessMovementMaterial == null)
+                {
+                    frictionlessMovementMaterial = new PhysicsMaterial("Player Movement (Frictionless)")
+                    {
+                        dynamicFriction = 0f,
+                        staticFriction = 0f,
+                        bounciness = 0f,
+                        frictionCombine = PhysicsMaterialCombine.Minimum,
+                        bounceCombine = PhysicsMaterialCombine.Minimum,
+                        hideFlags = HideFlags.HideAndDontSave
+                    };
+                }
+                return frictionlessMovementMaterial;
+            }
         }
         public override void OnStartServer()
         {
@@ -203,7 +224,10 @@ namespace PixelArena
             grounded = CheckGround();
             LadderVolume ladder = permitted && Time.time >= ladderDetachUntil ? FindLadder() : null;
             climbing = ladder != null;
-            Vector3 planar = Quaternion.Euler(0, serverYaw, 0) * new Vector3(move.x, 0, move.y);
+            // On a ladder W/S are reserved for vertical movement so pushing into the
+            // ladder does not also keep moving the player forward/backward.
+            float forwardInput = climbing ? 0f : move.y;
+            Vector3 planar = Quaternion.Euler(0, serverYaw, 0) * new Vector3(move.x, 0, forwardInput);
             Vector3 velocity = body.linearVelocity;
             velocity.x = planar.x * moveSpeed; velocity.z = planar.z * moveSpeed;
             if (climbing)

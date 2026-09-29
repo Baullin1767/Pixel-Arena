@@ -47,14 +47,14 @@ namespace PixelArena
         AudioClip ballisticShot;
         AudioClip energyShot;
         byte requestedWeapon;
-        bool localFirePressed;
+        byte localFirePressCount;
         bool localReloadPressed;
         bool botInputActive;
         bool botTriggerHeld;
-        bool botFirePressed;
+        byte botFirePressCount;
         bool botReloadPressed;
         bool serverTriggerHeld;
-        bool serverSemiQueued;
+        int serverSemiQueued;
         double lastCombatInput = double.NegativeInfinity;
         float nextInputSend;
         double respawnAt = double.PositiveInfinity;
@@ -125,14 +125,15 @@ namespace PixelArena
             botInputActive = true;
             requestedWeapon = (byte)Mathf.Clamp(weapon, 0, WeaponCount - 1);
             botTriggerHeld = triggerHeld;
-            botFirePressed |= firePressed;
+            if (firePressed) botFirePressCount = CombatInputRules.RecordFirePress(botFirePressCount);
             botReloadPressed |= reloadPressed;
         }
 
         public void ClearBotCombatInput()
         {
             botInputActive = false;
-            botTriggerHeld = botFirePressed = botReloadPressed = false;
+            botTriggerHeld = botReloadPressed = false;
+            botFirePressCount = 0;
         }
 
         void Update()
@@ -142,8 +143,9 @@ namespace PixelArena
             {
                 if (Time.unscaledTime < nextInputSend) return;
                 nextInputSend = Time.unscaledTime + 1f / 30f;
-                CmdCombatInput(requestedWeapon, botTriggerHeld, botFirePressed, botReloadPressed);
-                botFirePressed = botReloadPressed = false;
+                CmdCombatInput(requestedWeapon, botTriggerHeld, botFirePressCount, botReloadPressed);
+                botFirePressCount = 0;
+                botReloadPressed = false;
                 return;
             }
             bool inputAllowed = concreteMotor != null && concreteMotor.LocalInputEnabled && !dead;
@@ -159,27 +161,30 @@ namespace PixelArena
                 localReloadPressed |= keyboard.rKey.wasPressedThisFrame;
             }
             bool triggerHeld = inputAllowed && mouse != null && mouse.leftButton.isPressed;
-            if (inputAllowed && mouse != null) localFirePressed |= mouse.leftButton.wasPressedThisFrame;
+            if (inputAllowed && mouse != null && mouse.leftButton.wasPressedThisFrame)
+                localFirePressCount = CombatInputRules.RecordFirePress(localFirePressCount);
             if (Time.unscaledTime < nextInputSend) return;
             nextInputSend = Time.unscaledTime + 1f / 30f;
-            CmdCombatInput(requestedWeapon, triggerHeld, inputAllowed && localFirePressed,
+            CmdCombatInput(requestedWeapon, triggerHeld, inputAllowed ? localFirePressCount : (byte)0,
                 inputAllowed && localReloadPressed);
-            localFirePressed = localReloadPressed = false;
+            localFirePressCount = 0;
+            localReloadPressed = false;
         }
 
         [Command]
-        void CmdCombatInput(byte requestedSlot, bool triggerHeld, bool firePressed, bool reloadPressed)
+        void CmdCombatInput(byte requestedSlot, bool triggerHeld, byte firePressCount, bool reloadPressed)
         {
+            if (requestedSlot >= WeaponCount || !CombatInputRules.IsValidFirePressCount(firePressCount)) return;
             if (!CanFight()) return;
             lastCombatInput = NetworkTime.time;
-            if (requestedSlot < WeaponCount && requestedSlot != selectedWeapon)
+            if (requestedSlot != selectedWeapon)
             {
                 selectedWeapon = requestedSlot;
                 CancelReload();
-                serverSemiQueued = false;
+                serverSemiQueued = 0;
             }
             serverTriggerHeld = triggerHeld;
-            serverSemiQueued |= firePressed;
+            serverSemiQueued = CombatInputRules.QueueFirePresses(serverSemiQueued, firePressCount);
             if (reloadPressed) BeginReload();
         }
 
@@ -198,16 +203,25 @@ namespace PixelArena
             }
             if (!CanFight())
             {
-                serverTriggerHeld = serverSemiQueued = false;
+                serverTriggerHeld = false;
+                serverSemiQueued = 0;
                 return;
             }
             if (reloading && NetworkTime.time >= reloadEndsAt) CompleteReload();
             var weapon = GetWeapon(selectedWeapon);
             if (weapon == null || reloading) return;
             bool inputFresh = NetworkTime.time - lastCombatInput <= combatInputTimeout;
-            bool wantsShot = inputFresh && (weapon.automatic ? serverTriggerHeld : serverSemiQueued);
-            serverSemiQueued = false;
-            if (wantsShot) TryFire(weapon);
+            if (weapon.automatic)
+            {
+                serverSemiQueued = 0;
+                if (inputFresh && serverTriggerHeld) TryFire(weapon);
+                return;
+            }
+
+            int queuedPresses = inputFresh ? serverSemiQueued : 0;
+            serverSemiQueued = 0;
+            for (int i = 0; i < queuedPresses; i++)
+                if (!TryFire(weapon)) break;
         }
 
         bool CanFight()
@@ -222,7 +236,9 @@ namespace PixelArena
         {
             int slot = selectedWeapon;
             double now = NetworkTime.time;
-            if (slot >= Magazines.Count || now < nextFireAt[slot]) return false;
+            float shotInterval = weapon.shotInterval;
+            if (!float.IsFinite(shotInterval) || shotInterval < 0f) return false;
+            if (slot >= Magazines.Count || (shotInterval > 0f && now < nextFireAt[slot])) return false;
             if ((weapon.fireMode != WeaponFireMode.Hitscan)
                 && (projectilePrefab == null || projectilePrefab.GetComponent<CombatProjectile>() == null)) return false;
             if (Magazines[slot] <= 0)
@@ -236,7 +252,7 @@ namespace PixelArena
             direction.Normalize();
             Vector3 origin = motor.ServerEyePosition;
             Magazines[slot]--;
-            nextFireAt[slot] = now + Mathf.Max(0.01f, weapon.shotInterval);
+            nextFireAt[slot] = now + shotInterval;
 
             switch (weapon.fireMode)
             {
@@ -365,7 +381,8 @@ namespace PixelArena
             reloading = true;
             reloadWeapon = (byte)slot;
             reloadEndsAt = NetworkTime.time + Mathf.Max(0.01f, weapon.reloadDuration);
-            serverTriggerHeld = serverSemiQueued = false;
+            serverTriggerHeld = false;
+            serverSemiQueued = 0;
         }
 
         [Server]
@@ -445,7 +462,8 @@ namespace PixelArena
             health = 0f;
             respawnAt = NetworkTime.time + Mathf.Max(0.1f, respawnDelay);
             CancelReload();
-            serverTriggerHeld = serverSemiQueued = false;
+            serverTriggerHeld = false;
+            serverSemiQueued = 0;
             motor.ServerSetAlive(false);
             motor.ServerSetMovementEnabled(false);
             if (bodyCollider != null) bodyCollider.enabled = false;
@@ -460,7 +478,8 @@ namespace PixelArena
             dead = false;
             reloading = false;
             respawnAt = double.PositiveInfinity;
-            serverTriggerHeld = serverSemiQueued = false;
+            serverTriggerHeld = false;
+            serverSemiQueued = 0;
             lastCombatInput = double.NegativeInfinity;
             if (bodyCollider != null) bodyCollider.enabled = true;
         }
@@ -582,3 +601,4 @@ namespace PixelArena
         }
     }
 }
+

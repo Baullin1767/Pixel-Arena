@@ -6,7 +6,10 @@ using Mirror.SimpleWeb;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 
 namespace PixelArena
 {
@@ -68,6 +71,7 @@ namespace PixelArena
                 var matchPrefab = PrefabUtility.SaveAsPrefabAsset(match, Prefabs + "MatchManager.prefab");
                 UnityEngine.Object.DestroyImmediate(match);
                 ArenaBuilder.Build(stage, structure, accent);
+                AddCanvasUi(stage, PixelArenaUI.CanvasRole.Arena, false);
                 EditorSceneManager.SaveScene(stage, ArenaPath);
                 var menu = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
                 SceneManager.SetActiveScene(menu);
@@ -92,6 +96,7 @@ namespace PixelArena
                 camera.cullingMask = 0; camera.depth = -100;
                 var light = new GameObject("Menu Light").AddComponent<Light>();
                 light.type = LightType.Directional; light.intensity = 0;
+                AddCanvasUi(menu, PixelArenaUI.CanvasRole.Menu, true);
                 EditorSceneManager.SaveScene(menu, MenuPath);
                 var previous = EditorBuildSettings.scenes.Where(s => s.path != MenuPath && s.path != ArenaPath);
                 EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(MenuPath,true), new EditorBuildSettingsScene(ArenaPath,true) }.Concat(previous).ToArray();
@@ -107,6 +112,59 @@ namespace PixelArena
             return root;
         }
         static bool IsGeneratedScene(string path) => path == MenuPath || path == ArenaPath;
+
+        [MenuItem("Pixel Arena/Install Canvas UI In Scenes")]
+        public static void InstallCanvasUiInScenes()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Exit Play Mode first.");
+            var setup = EditorSceneManager.GetSceneManagerSetup();
+            try
+            {
+                InstallCanvasUi(ArenaPath, PixelArenaUI.CanvasRole.Arena, false);
+                InstallCanvasUi(MenuPath, PixelArenaUI.CanvasRole.Menu, true);
+                AssetDatabase.SaveAssets();
+                Debug.Log("[PixelArena] Canvas UI installed in Menu and Arena scenes.");
+            }
+            finally { EditorSceneManager.RestoreSceneManagerSetup(setup); }
+        }
+
+        static void InstallCanvasUi(string path, PixelArenaUI.CanvasRole role, bool includeEventSystem)
+        {
+            var scene = SceneManager.GetSceneByPath(path);
+            bool wasLoaded = scene.IsValid() && scene.isLoaded;
+            if (!wasLoaded) scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+
+            foreach (var root in scene.GetRootGameObjects())
+            {
+                if (root.name == "Pixel Arena Canvas" || root.name == "Pixel Arena Event System")
+                    UnityEngine.Object.DestroyImmediate(root);
+            }
+
+            AddCanvasUi(scene, role, includeEventSystem);
+            EditorSceneManager.SaveScene(scene, path);
+            if (!wasLoaded) EditorSceneManager.CloseScene(scene, true);
+        }
+
+        static void AddCanvasUi(Scene scene, PixelArenaUI.CanvasRole role, bool includeEventSystem)
+        {
+            var root = new GameObject("Pixel Arena Canvas", typeof(RectTransform), typeof(Canvas),
+                typeof(CanvasScaler), typeof(GraphicRaycaster), typeof(PixelArenaUI));
+            SceneManager.MoveGameObjectToScene(root, scene);
+            var canvas = root.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 100;
+            canvas.pixelPerfect = true;
+            var scaler = root.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = .5f;
+            root.GetComponent<PixelArenaUI>().Role = role;
+
+            if (!includeEventSystem) return;
+            var eventSystem = new GameObject("Pixel Arena Event System", typeof(EventSystem), typeof(InputSystemUIInputModule));
+            SceneManager.MoveGameObjectToScene(eventSystem, scene);
+        }
         static Material Material(string name, Color color)
         {
             string path = "Assets/PixelArena/Materials/" + name + ".mat";

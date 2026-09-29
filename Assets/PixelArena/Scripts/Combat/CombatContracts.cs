@@ -3,6 +3,25 @@ using UnityEngine;
 
 namespace PixelArena
 {
+    public static class CombatInputRules
+    {
+        public const byte MaxFirePressesPerMessage = 16;
+        public const int MaxQueuedFirePresses = 32;
+
+        public static byte RecordFirePress(byte pending)
+        {
+            return pending < MaxFirePressesPerMessage ? (byte)(pending + 1) : pending;
+        }
+
+        public static bool IsValidFirePressCount(byte count) => count <= MaxFirePressesPerMessage;
+
+        public static int QueueFirePresses(int queued, byte received)
+        {
+            if (!IsValidFirePressCount(received)) return Mathf.Clamp(queued, 0, MaxQueuedFirePresses);
+            return Mathf.Min(Mathf.Max(0, queued) + received, MaxQueuedFirePresses);
+        }
+    }
+
     public enum WeaponKind : byte
     {
         Pistol,
@@ -29,7 +48,8 @@ namespace PixelArena
         public bool automatic;
         [Min(1)] public int magazineSize = 1;
         [Min(0)] public int startingReserve;
-        [Min(0.01f)] public float shotInterval = 0.25f;
+        [Tooltip("Minimum server-authoritative delay between shots. Zero allows every discrete trigger press.")]
+        [Min(0f)] public float shotInterval = 0.25f;
         [Min(0.01f)] public float reloadDuration = 1.2f;
         [Min(0f)] public float damage = 10f;
         [Min(0.1f)] public float range = 100f;
@@ -50,7 +70,7 @@ namespace PixelArena
                 new WeaponSettings
                 {
                     kind = WeaponKind.Pistol, displayName = "Pistol", fireMode = WeaponFireMode.Hitscan,
-                    magazineSize = 12, startingReserve = 48, shotInterval = 0.25f,
+                    magazineSize = 12, startingReserve = 48, shotInterval = 0f,
                     reloadDuration = 1.2f, damage = 25f, range = 100f
                 },
                 new WeaponSettings
@@ -114,3 +134,4 @@ namespace PixelArena
         bool ServerKillEnvironment(string cause);
     }
 }
+

@@ -53,6 +53,8 @@ namespace PixelArena.EditorTests
                 Assert.That(components.Count(c => c.GetType().FullName == "PixelArena.ArenaSpawnPoint"), Is.EqualTo(8));
                 Assert.That(components.Count(c => c.GetType().FullName == "PixelArena.ArenaBunker"), Is.EqualTo(1));
                 Assert.That(components.Any(c => c.GetType().FullName == "Mirror.NetworkIdentity"), Is.False);
+                Assert.That(components.Any(c => c.GetType().FullName == "UnityEngine.Canvas"), Is.True);
+                Assert.That(components.Any(c => c.GetType().FullName == "PixelArena.PixelArenaUI"), Is.True);
             }
             finally { EditorSceneManager.CloseScene(scene, true); }
         }
@@ -66,6 +68,9 @@ namespace PixelArena.EditorTests
                 var components = scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<Component>(true)).ToArray();
                 Assert.That(components.Any(c => c.GetType().FullName == "Mirror.SimpleWeb.SimpleWebTransport"), Is.True);
                 Assert.That(components.Any(c => c.GetType().FullName == "kcp2k.KcpTransport"), Is.False);
+                Assert.That(components.Any(c => c.GetType().FullName == "UnityEngine.Canvas"), Is.True);
+                Assert.That(components.Any(c => c.GetType().FullName == "UnityEngine.EventSystems.EventSystem"), Is.True);
+                Assert.That(components.Any(c => c.GetType().FullName == "PixelArena.PixelArenaUI"), Is.True);
             }
             finally { EditorSceneManager.CloseScene(scene, true); }
         }
