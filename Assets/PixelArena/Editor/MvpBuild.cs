@@ -71,6 +71,7 @@ namespace PixelArena
                 var matchPrefab = PrefabUtility.SaveAsPrefabAsset(match, Prefabs + "MatchManager.prefab");
                 UnityEngine.Object.DestroyImmediate(match);
                 ArenaBuilder.Build(stage, structure, accent);
+                ArenaTilesetBuild.Apply(stage);
                 AddCanvasUi(stage, PixelArenaUI.CanvasRole.Arena, false);
                 EditorSceneManager.SaveScene(stage, ArenaPath);
                 var menu = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
